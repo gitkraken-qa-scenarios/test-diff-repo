@@ -19,6 +19,12 @@ export interface AuthSession {
   expiresAt: number;
 }
 
+export interface RefreshResult {
+  accessToken: string;
+  expiresAt: number;
+  rotatedRefreshToken: string;
+}
+
 const JWT_SECRET = new TextEncoder().encode(process.env.AUTH_JWT_SECRET ?? '');
 const TOKEN_EXPIRY_SECONDS = 3600;
 const REFRESH_EXPIRY_SECONDS = 604800;
@@ -53,6 +59,38 @@ export async function handleLogin(credentials: AuthCredentials): Promise<TokenPa
     accessToken,
     refreshToken,
     expiresAt: now + TOKEN_EXPIRY_SECONDS,
+  };
+}
+
+export async function refreshToken(existingRefreshToken: string): Promise<RefreshResult> {
+  const { payload } = await jwtVerify(existingRefreshToken, JWT_SECRET);
+
+  if ((payload as JWTPayload & { type?: string }).type !== 'refresh') {
+    throw new Error('Provided token is not a refresh token');
+  }
+
+  const userId = payload.sub as string;
+  const now = Math.floor(Date.now() / 1000);
+
+  const newAccessToken = await new SignJWT({ sub: userId, roles: ['user'] })
+    .setProtectedHeader({ alg: 'HS256' })
+    .setIssuedAt(now)
+    .setExpirationTime(now + TOKEN_EXPIRY_SECONDS)
+    .setIssuer('core-platform-auth')
+    .setAudience('core-platform-api')
+    .sign(JWT_SECRET);
+
+  // Rotate the refresh token on every use to prevent reuse attacks
+  const newRefreshToken = await new SignJWT({ sub: userId, type: 'refresh' })
+    .setProtectedHeader({ alg: 'HS256' })
+    .setIssuedAt(now)
+    .setExpirationTime(now + REFRESH_EXPIRY_SECONDS)
+    .sign(JWT_SECRET);
+
+  return {
+    accessToken: newAccessToken,
+    expiresAt: now + TOKEN_EXPIRY_SECONDS,
+    rotatedRefreshToken: newRefreshToken,
   };
 }
 
