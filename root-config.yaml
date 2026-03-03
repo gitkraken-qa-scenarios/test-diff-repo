@@ -1,0 +1,54 @@
+app:
+  name: "core-platform"
+  version: "2.1.0"
+  environment: "production"
+
+server:
+  host: "0.0.0.0"
+  port: 8080
+  timeout: 30s
+  maxConnections: 500
+
+auth:
+  provider: "jwt"
+  tokenExpiry: "1h"
+  refreshExpiry: "7d"
+  issuer: "core-platform-auth"
+  audience: "core-platform-api"
+  secret:
+    source: "env"
+    key: "AUTH_JWT_SECRET"
+
+payments:
+  provider: "stripe"
+  webhookSecret:
+    source: "env"
+    key: "STRIPE_WEBHOOK_SECRET"
+  retryPolicy:
+    maxAttempts: 3
+    backoffMs: 500
+
+logging:
+  level: "info"
+  format: "json"
+  tracing:
+    enabled: true
+    sampleRate: 0.25
+    exporterEndpoint: "http://otel-collector:4318/v1/traces"
+
+database:
+  primary:
+    host: "db-primary.internal"
+    port: 5432
+    name: "core_platform"
+    poolSize: 20
+  replica:
+    host: "db-replica.internal"
+    port: 5432
+    poolSize: 10
+
+cache:
+  driver: "redis"
+  host: "redis.internal"
+  port: 6379
+  ttl: 300
