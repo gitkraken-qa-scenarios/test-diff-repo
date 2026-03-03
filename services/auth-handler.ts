@@ -19,9 +19,18 @@ export interface AuthSession {
   expiresAt: number;
 }
 
+export interface LogoutResult {
+  success: boolean;
+  revokedAt: number;
+  message: string;
+}
+
 const JWT_SECRET = new TextEncoder().encode(process.env.AUTH_JWT_SECRET ?? '');
 const TOKEN_EXPIRY_SECONDS = 3600;
 const REFRESH_EXPIRY_SECONDS = 604800;
+
+// In-memory revocation list — replace with Redis or DB in production
+const revokedTokens = new Set<string>();
 
 export async function handleLogin(credentials: AuthCredentials): Promise<TokenPair> {
   const { username, password } = credentials;
@@ -56,7 +65,41 @@ export async function handleLogin(credentials: AuthCredentials): Promise<TokenPa
   };
 }
 
+export async function handleLogout(accessToken: string): Promise<LogoutResult> {
+  const revokedAt = Math.floor(Date.now() / 1000);
+
+  try {
+    // Validate the token is legitimate before revoking
+    await jwtVerify(accessToken, JWT_SECRET, {
+      issuer: 'core-platform-auth',
+      audience: 'core-platform-api',
+    });
+
+    revokedTokens.add(accessToken);
+
+    return {
+      success: true,
+      revokedAt,
+      message: 'Session terminated successfully.',
+    };
+  } catch {
+    return {
+      success: false,
+      revokedAt,
+      message: 'Token was invalid or already expired.',
+    };
+  }
+}
+
+export function isTokenRevoked(accessToken: string): boolean {
+  return revokedTokens.has(accessToken);
+}
+
 export async function verifyAccessToken(token: string): Promise<AuthSession> {
+  if (isTokenRevoked(token)) {
+    throw new Error('Token has been revoked');
+  }
+
   const { payload } = await jwtVerify(token, JWT_SECRET, {
     issuer: 'core-platform-auth',
     audience: 'core-platform-api',
